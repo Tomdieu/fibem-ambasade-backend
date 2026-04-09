@@ -138,6 +138,44 @@ class UserProfileViewSet(viewsets.ModelViewSet):
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @action(detail=False, methods=['post'])
+    def change_password(self, request):
+        """Change current user password."""
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+
+        if not old_password or not new_password:
+            return Response(
+                {'error': 'Old password and new password are required.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not request.user.check_password(old_password):
+            return Response(
+                {'error': 'Old password is incorrect.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        request.user.set_password(new_password)
+        request.user.save()
+        return Response(
+            {'message': 'Password changed successfully.'},
+            status=status.HTTP_200_OK
+        )
+
+
+class UserViewSet(viewsets.ReadOnlyModelViewSet):
+    """List users (agents can access to list citizens)."""
+    serializer_class = UserSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        # Agents and admins can view all citizen users
+        if self.request.user.profile.role in ['agent', 'admin']:
+            return User.objects.filter(profile__role='citizen')
+        # Citizens can only see themselves
+        return User.objects.filter(id=self.request.user.id)
+
 
 class VisaRequestViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticatedOrCreateOnly]
@@ -163,7 +201,19 @@ class VisaRequestViewSet(viewsets.ModelViewSet):
         return VisaRequest.objects.none()
 
     def perform_create(self, serializer):
-        serializer.save()
+        try:
+            serializer.save()
+        except Exception as e:
+            print(f"Error creating visa request: {str(e)}")
+            raise
+
+    def create(self, request, *args, **kwargs):
+        """Override create to provide better error messages."""
+        try:
+            return super().create(request, *args, **kwargs)
+        except Exception as e:
+            print(f"Create exception: {str(e)}")
+            raise
 
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated])
     def assign_agent(self, request, pk=None):
@@ -233,7 +283,13 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         return Appointment.objects.none()
 
     def perform_create(self, serializer):
-        serializer.save()
+        user = self.request.user
+        if user.profile.role == 'agent':
+            # Agent creating appointment: set assigned_agent to the agent, user can be provided in data
+            serializer.save(assigned_agent=user)
+        else:
+            # Citizen creating appointment: set user to the citizen
+            serializer.save(user=user)
 
     @action(detail=False, methods=['get'])
     def available_slots(self, request):
