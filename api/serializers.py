@@ -4,10 +4,17 @@ from .models import UserProfile, VisaRequest, Appointment, ContactMessage, TimeS
 
 
 class UserSerializer(serializers.ModelSerializer):
+    profile = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_staff', 'is_active']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_staff', 'is_active', 'profile']
         read_only_fields = ['id']
+
+    def get_profile(self, obj):
+        if hasattr(obj, 'profile'):
+            return {'role': obj.profile.role}
+        return None
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -54,7 +61,7 @@ class VisaRequestCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = VisaRequest
         fields = [
-            'first_name', 'last_name', 'birth_date', 'birth_place', 'nationality',
+            'reference', 'first_name', 'last_name', 'birth_date', 'birth_place', 'nationality',
             'passport_number', 'passport_expiry', 'address_france', 'postal_code',
             'city', 'email', 'phone', 'visa_type', 'departure_date', 'return_date',
             'purpose_of_visit', 'destination_city', 'inviting_person_name',
@@ -62,6 +69,32 @@ class VisaRequestCreateUpdateSerializer(serializers.ModelSerializer):
             'has_passport_scan', 'has_photo', 'has_invitation_letter',
             'has_proof_accommodation', 'has_proof_funds', 'additional_notes'
         ]
+        read_only_fields = ['reference']
+
+    def validate_visa_type(self, value):
+        """Validate visa type is from allowed choices."""
+        valid_choices = [choice[0] for choice in VisaRequest.VISA_TYPE_CHOICES]
+        if value not in valid_choices:
+            raise serializers.ValidationError(
+                f"Invalid visa type. Must be one of: {', '.join(valid_choices)}"
+            )
+        return value
+
+    def validate_birth_date(self, value):
+        """Ensure birth date is in the past."""
+        from django.utils import timezone
+        if value >= timezone.now().date():
+            raise serializers.ValidationError("Birth date must be in the past.")
+        return value
+
+    def validate(self, data):
+        """Additional validation for date relationships."""
+        if data.get('departure_date') and data.get('return_date'):
+            if data['return_date'] <= data['departure_date']:
+                raise serializers.ValidationError(
+                    "Return date must be after departure date."
+                )
+        return data
 
     def create(self, validated_data):
         user = self.context['request'].user
