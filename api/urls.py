@@ -1,12 +1,13 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
-    AuthViewSet, UserProfileViewSet,
+    AuthViewSet, UserProfileViewSet, UserViewSet,
     VisaRequestViewSet, AppointmentViewSet,
     ContactMessageViewSet
 )
 
 router = DefaultRouter()
+router.register(r'users', UserViewSet, basename='user')
 router.register(r'users/profile', UserProfileViewSet, basename='user-profile')
 router.register(r'visa-requests', VisaRequestViewSet, basename='visa-request')
 router.register(r'appointments', AppointmentViewSet, basename='appointment')
